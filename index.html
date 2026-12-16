@@ -1,257 +1,80 @@
-<!DOCTYPE html><html><head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PaTHos Virtual Platform Documentation</title>
-    <!-- Tailwind CSS with production optimization -->
-    <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                    },
-                }
-            }
-        }
-    </script>
-    <!-- Favicon -->
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2316a34a'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E"/>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-</head><body class="bg-gray-50">
-<main class="max-w-4xl mx-auto p-6">
-<div class="flex justify-between items-center border-b border-white/15 pb-4 mb-6">
-<h1 class="text-2xl font-bold">c25-constellation</h1>
-<button onclick="m.style.display='flex';q.focus()" class="px-3 py-1.5 rounded bg-white/10 border border-white/20 text-xs">AI Prompt</button>
-</div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">constellation.sh</div><pre class="text-xs whitespace-pre-wrap opacity-80">#!/bin/bash
-# ╔══════════════════════════════════════════════════════════╗
-# ║         CONSTELLATION-25  —  MAIN ORCHESTRATOR          ║
-# ║  bash ~/constellation-25/constellation.sh               ║
-# ╚══════════════════════════════════════════════════════════╝
-cd ~/constellation-25
-# ── BioAuth gate helper ──────────────────────────────────────
-bioauth() {
-  local LABEL=&quot;${1:-Authenticate}&quot;
-  local RESULT
-  RESULT=$(termux-fingerprint 2&gt;/dev/null)
-  if echo &quot;$RESULT&quot; | grep -q &quot;AUTH_RESULT_SUCCESS&quot;; then
-    return 0
-  else
-    termux-toast -s &quot;BioAuth failed: $LABEL&quot;
-    return 1
-  fi
-}
-# ── GATE 1: Entry ────────────────────────────────────────────
-echo &quot;&quot;
-echo &quot;╔══════════════════════════════════════════════════════════╗&quot;
-echo &quot;║         CONSTELLATION-25  —  PROMPT ENGINE             ║&quot;
-echo &quot;╚══════════════════════════════════════════════════════════╝&quot;
-echo &quot;[*] BioAuth — entry gate...&quot;
-bioauth &quot;Entry&quot; || exit 1
-echo &quot;[✓] Authenticated.&quot;
-echo &quot;&quot;
-# ── Mode selection ───────────────────────────────────────────
-MODE_JSON=$(termux-dialog radio \
-  -v &quot;Full 1-25,Earth only,Mars recall,Range 3-25,Status&quot; \
-  -t &quot;Constellation-25: Run Mode&quot;)
-MODE=$(echo &quot;$MODE_JSON&quot; | jq -r &#x27;.text // empty&#x27;)
-[ -z &quot;$MODE&quot; ] &amp;&amp; { echo &quot;[!] No mode selected.&quot;; exit 0; }
-echo &quot;[*] Mode: $MODE&quot;
-# ── STATUS ───────────────────────────────────────────────────
-if [ &quot;$MODE&quot; = &quot;Status&quot; ]; then
-  echo &quot;&quot;
-  echo &quot;── Constellation-25 Status ─────────────────────────────&quot;
-  echo &quot;  Agents:  $(jq &#x27;.agents | length&#x27; agents.json)&quot;
-  RECENT=$(python3 memoria.py recent 3 2&gt;/dev/null)
-  echo &quot;  Memoria: $(echo &quot;$RECENT&quot; | python3 -c &#x27;import sys,json; print(len(json.load(sys.stdin)))&#x27; 2&gt;/dev/null || echo 0) recent entries&quot;
-  echo &quot;  Dir:     ~/constellation-25&quot;
-  echo &quot;&quot;
-  exit 0
-fi
-# ── Prompt box ───────────────────────────────────────────────
-CONVO_JSON=$(termux-dialog text \
-  -i &quot;Paste LLM conversation here (e.g. Claude: your text...)&quot; \
-  -t &quot;Constellation-25 — Prompt Engine&quot;)
-CONVO=$(echo &quot;$CONVO_JSON&quot; | jq -r &#x27;.text // empty&#x27;)
-[ -z &quot;$CONVO&quot; ] &amp;&amp; { termux-toast -s &quot;Nothing entered.&quot;; exit 0; }
-echo &quot;[✓] Received ${#CONVO} chars.&quot;
-echo &quot;&quot;
-# ── Earth only ───────────────────────────────────────────────
-if [ &quot;$MODE&quot; = &quot;Earth only&quot; ]; then
-  echo &quot;$CONVO&quot; | python3 earth_agent.py | jq .
-  exit 0
-fi
-# ── Mars recall ──────────────────────────────────────────────
-if [ &quot;$MODE&quot; = &quot;Mars recall&quot; ]; then
-  echo &quot;[Mars] Searching Memoria...&quot;
-  python3 memoria.py search &quot;$CONVO&quot;
-  echo &quot;[Mars] Total Recall...&quot;
-  ./total_recall.sh &quot;$CONVO&quot;
-  exit 0
-fi
-# ── Full swarm: parse through Earth ──────────────────────────
-echo &quot;[*] Earth Agent parsing...&quot;
-EARTH_OUT=$(echo &quot;$CONVO&quot; | python3 earth_agent.py)
-if ! echo &quot;$EARTH_OUT&quot; | jq -e &#x27;.pruned&#x27; &gt; /dev/null 2&gt;&amp;1; then
-  echo &quot;[!] Earth Agent error: $EARTH_OUT&quot;
-  exit 1
-fi
-SOURCE=$(echo &quot;$EARTH_OUT&quot; | jq -r &#x27;.source&#x27;)
-PRUNED=$(echo &quot;$EARTH_OUT&quot; | jq -r &#x27;.pruned&#x27;)
-TASKS=$(echo &quot;$EARTH_OUT&quot;  | jq -c &#x27;.tasks&#x27;)
-echo &quot;── Earth Output ─────────────────────────────────────────&quot;
-echo &quot;  Source : $SOURCE&quot;
-echo &quot;  Pruned : ${PRUNED:0:80}...&quot;
-echo &quot;  Tasks  : $(echo &quot;$TASKS&quot; | jq &#x27;length&#x27;) agents queued&quot;
-echo &quot;&quot;
-# ── GATE 2: Authorize swarm ──────────────────────────────────
-termux-dialog confirm \
-  -i &quot;Authorize 25 agents to process &#x27;$SOURCE&#x27;?&quot; \
-  -t &quot;BioAuth — Authorize Swarm&quot; &gt; /dev/null 2&gt;&amp;1 || true
-bioauth &quot;Swarm auth&quot; || exit 1
-echo &quot;[✓] Swarm authorized.&quot;
-echo &quot;&quot;
-# ── Agent range ──────────────────────────────────────────────
-START=2
-[ &quot;$MODE&quot; = &quot;Range 3-25&quot; ] &amp;&amp; START=3
-# ── Agent loop with Framework Pillars ───────────────────────
-BASH_SCRIPT=&quot;&quot;
-BASH_TASK=&quot;&quot;
-FAILED_AGENTS=&quot;&quot;
-while IFS= read -r task_json; do
-  ID=$(echo &quot;$task_json&quot;   | jq -r &#x27;.agent_id&#x27;)
-  NAME=$(echo &quot;$task_json&quot; | jq -r &#x27;.agent_name&#x27;)
-  TASK=$(echo &quot;$task_json&quot; | jq -r &#x27;.task&#x27;)
-  PRIORITY=$(echo &quot;$task_json&quot; | jq -r &#x27;.priority // &quot;normal&quot;&#x27;)
-  PILLARS=$(echo &quot;$task_json&quot; | jq -r &#x27;.pillars | join(&quot;, &quot;)&#x27;)
-  [ &quot;$ID&quot; -lt &quot;$START&quot; ] &amp;&amp; continue
-  [ &quot;$ID&quot; -gt 25 ]       &amp;&amp; continue
-  echo &quot;  [$ID] $NAME — $TASK&quot;
-  echo &quot;    Pillars: $PILLARS | Priority: $PRIORITY&quot;
-  # FRAMEWORK PILLAR: Adaptive Execution (retry on failure)
-  RETRY_COUNT=0
-  MAX_RETRIES=2
-  SUCCESS=0
-  while [ &quot;$RETRY_COUNT&quot; -lt &quot;$MAX_RETRIES&quot; ]; do
-    # Mars (#2): Total Recall + log
-    if [ &quot;$ID&quot; = &quot;2&quot; ]; then
-      RECALL=$(./total_recall.sh &quot;$PRUNED&quot; 2&gt;/dev/null | head -5)
-      if [ -n &quot;$RECALL&quot; ]; then
-        echo &quot;    → Recall hits: $RECALL&quot;
-        python3 memoria.py log &quot;$SOURCE&quot; &quot;$PRUNED&quot; &quot;Mars&quot; &quot;success&quot; &gt; /dev/null 2&gt;&amp;1 || true
-        SUCCESS=1
-        break
-      fi
-    fi
-    # BashAgent (#25): generate script with verification
-    if [ &quot;$ID&quot; = &quot;25&quot; ]; then
-      echo &quot;&quot;
-      echo &quot;── BashAgent Generating Script ──────────────────────────&quot;
-      BASH_SCRIPT=$(python3 bash_agent.py &quot;$TASK&quot; 2&gt;&amp;1)
-      # FRAMEWORK PILLAR: Structural Transparency (verify generated script)
-      if echo &quot;$BASH_SCRIPT&quot; | bash -n 2&gt;/dev/null; then
-        echo &quot;    [✓] Script syntax verif</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">package.json</div><pre class="text-xs whitespace-pre-wrap opacity-80">{
-  &quot;name&quot;: &quot;c25-constellation&quot;,
-  &quot;version&quot;: &quot;1.0.0&quot;,
-  &quot;description&quot;: &quot;C25 Constellation25 module - c25-constellation&quot;,
-  &quot;main&quot;: &quot;index.js&quot;,
-  &quot;scripts&quot;: {
-    &quot;start&quot;: &quot;node index.js 2&gt;/dev/null || bash run.sh&quot;,
-    &quot;test&quot;: &quot;bash tests/test.sh 2&gt;/dev/null || echo &#x27;no tests&#x27;&quot;,
-    &quot;build&quot;: &quot;bash src/build.sh 2&gt;/dev/null || echo &#x27;built&#x27;&quot;
-  },
-  &quot;author&quot;: &quot;Cygel White / FacePrintPay&quot;,
-  &quot;license&quot;: &quot;MIT&quot;,
-  &quot;c25&quot;: {
-    &quot;agent&quot;: &quot;c25-constellation&quot;,
-    &quot;system&quot;: &quot;Constellation25&quot;,
-    &quot;pathos&quot;: &quot;http://localhost:3000&quot;
-  }
-}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>c25-constellation | Constellation-25 &amp; AiMetaverse</title>
+  
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+    <meta http-equiv="refresh" content="0; url=https://docs.github.com/pages" />
+    <link rel="icon" type="image/x-icon" href="https://github.io/favicon.ico" />
+    <link type="text/css" href="https://github.io/css/pages.css" media="all" rel="stylesheet">
 
-# FORENSIC_CANARY: https://webhook.site/cfa5eace-f6dc-43b4-bb8d-4f4727b3c6ff?f=package.json
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">vercel.json</div><pre class="text-xs whitespace-pre-wrap opacity-80">{
-  &quot;version&quot;: 2,
-  &quot;buildCommand&quot;: &quot;&quot;,
-  &quot;outputDirectory&quot;: &quot;.&quot;,
-  &quot;cleanUrls&quot;: true,
-  &quot;trailingSlash&quot;: false
-}
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">.aios/blueprint.md</div><pre class="text-xs whitespace-pre-wrap opacity-80"># AI OS Blueprint for c25-constellation
+    <!-- Begin Jekyll SEO tag v2.8.0 -->
 
-Project:
-- c25-constellation
-- AI OS runtime
+<meta name="generator" content="Jekyll v3.10.0" />
+<meta property="og:title" content="GitHub Pages" />
+<meta property="og:locale" content="en_US" />
+<meta name="description" content="Websites for you and your projects, hosted directly from your GitHub repository. Just edit, push, and your changes are live." />
+<meta property="og:description" content="Websites for you and your projects, hosted directly from your GitHub repository. Just edit, push, and your changes are live." />
+<link rel="canonical" href="https://pages.github.com/" />
+<meta property="og:url" content="https://pages.github.com/" />
+<meta property="og:site_name" content="GitHub Pages" />
+<meta property="og:type" content="website" />
+<meta name="twitter:card" content="summary" />
+<meta property="twitter:title" content="GitHub Pages" />
+<meta name="twitter:site" content="@github" />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebSite","description":"Websites for you and your projects, hosted directly from your GitHub repository. Just edit, push, and your changes are live.","headline":"GitHub Pages","name":"GitHub Pages","url":"https://pages.github.com/"}</script>
+<!-- End Jekyll SEO tag -->
 
-Primary agents:
-1. Security controls
-2. Memory orchestration
-3. Tool routing
-4. Governed execution
+  
+  
+  <style>
+    .c25-topbar { position:sticky; top:0; z-index:999; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; padding:12px 20px; background:rgba(7,10,20,0.9); backdrop-filter:blur(12px); border-bottom:1px solid rgba(148,163,184,0.18); }
+    .c25-topbar a { color:#e2e8f0; text-decoration:none; font-size:0.85rem; font-weight:600; padding:6px 12px; border-radius:8px; border:1px solid rgba(148,163,184,0.22); }
+    .c25-topbar a.btn-obs { background:#7c3aed; border-color:#7c3aed; color:#fff; }
+    .c25-topbar a.btn-grp { background:#0d9488; border-color:#0d9488; color:#fff; }
+    .c25-wrap { max-width:1080px; margin:0 auto; padding:2.2rem 1.25rem; }
+    .c25-box { background:rgba(15,23,42,0.82); border:1px solid rgba(148,163,184,0.18); border-radius:16px; padding:1.6rem; margin-bottom:1.25rem; }
+    .c25-badge { display:inline-block; padding:4px 12px; border-radius:999px; border:1px solid #38bdf8; color:#38bdf8; font-size:0.78rem; font-weight:600; margin-bottom:0.75rem; }
+    .c25-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:1.1rem; }
+  </style>
+</head>
+<body>
+  <header class="c25-topbar">
+    <div><strong>CONSTELLATION-25</strong> <span style="color:#38bdf8;">// c25-constellation</span></div>
+    <nav style="display:flex;flex-wrap:wrap;gap:8px;">
+      <a href="https://github.io" target="_blank">AiMetaverse Live</a>
+      <a class="btn-obs" href="https://github.ioc25-constellation&repo=FacePrintPay/c25-constellation" target="_blank">Obsidian WebView &nearr;</a>
+      <a class="btn-grp" href="https://github.ioc25-constellation&repo=FacePrintPay/c25-constellation" target="_blank">System Graph &nearr;</a>
+      <a href="canvas.html">AIOS Canvas</a>
+      <a href="sponsorship.html">Sponsorship</a>
+    </nav>
+  </header>
 
-Operational loop:
-Plan -&gt; Reason -&gt; Tool -&gt; Validate -&gt; Repeat
+  <main class="c25-wrap">
+    <section class="c25-box">
+      <div class="c25-badge">LAYER_2_DOMAIN_ENGINES &bull; Apache-2.0</div>
+      
+      <h1 style="margin:0.25rem 0 0.6rem;font-size:2rem;">c25-constellation</h1>
+      <p style="opacity:0.88;font-size:1.05rem;line-height:1.6;">Sovereign AIOS module for FacePrintPay/c25-constellation.</p>
+      <p style="font-size:0.9rem;opacity:0.8;"><strong>Repository:</strong> <code>FacePrintPay/c25-constellation</code> &bull; <strong>Stack:</strong> <code>HTML • JS • Python • SQL</code></p>
+    </section>
 
-Governance:
-- sandbox risky shell actions
-- require human approval for high-risk operations
-- keep memory, logs, and state audited
-- validate every tool invocation
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">.aios/manifest.json</div><pre class="text-xs whitespace-pre-wrap opacity-80">{
-  &quot;project&quot;: &quot;c25-constellation&quot;,
-  &quot;tagline&quot;: &quot;AI OS runtime&quot;,
-  &quot;ai_os&quot;: true,
-  &quot;layers&quot;: {
-    &quot;ui&quot;: [&quot;TypeScript&quot;, &quot;HTML&quot;, &quot;CSS&quot;],
-    &quot;orchestration&quot;: [&quot;Python&quot;, &quot;Agent loops&quot;, &quot;Memory&quot;, &quot;Model routing&quot;],
-    &quot;system_engine&quot;: [&quot;C++&quot;, &quot;Rust&quot;, &quot;Vector DB&quot;, &quot;LLM runtime&quot;],
-    &quot;kernel_core&quot;: [&quot;C&quot;, &quot;Assembly&quot;, &quot;HAL&quot;, &quot;MMU&quot;]
-  },
-  &quot;agents&quot;: [
-    &quot;Security controls&quot;,
-    &quot;Memory orchestration&quot;,
-    &quot;Tool routing&quot;,
-    &quot;Governed execution&quot;
-  ]
-}
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">prompts/aios_core.md</div><pre class="text-xs whitespace-pre-wrap opacity-80"># AI OS Prompt Layer for c25-constellation
-
-Operational directive:
-- Reason before action
-- Validate tool output
-- Maintain human approval for risky operations
-- Prefer modular solutions
-- Preserve memory and context integrity
-- Keep all state changes auditable
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">scripts/aios_bootstrap.sh</div><pre class="text-xs whitespace-pre-wrap opacity-80">#!/usr/bin/env bash
-set -euo pipefail
-
-echo &quot;AI OS bootstrap initiated for c25-constellation&quot;
-echo &quot;Plan -&gt; Reason -&gt; Tool -&gt; Validate -&gt; Repeat&quot;
-</pre></div><div class="mb-4 p-4 rounded border border-white/10 bg-white/5"><div class="font-bold text-xs mb-2">tests/test.sh</div><pre class="text-xs whitespace-pre-wrap opacity-80">#!/data/data/com.termux/files/usr/bin/bash
-echo &quot;🧪 Testing: c25-constellation&quot;
-# Test 1: Module exists
-[ -f &quot;$(dirname $0)/../run.sh&quot; ] || [ -f &quot;$(dirname $0)/../index.js&quot; ] &amp;&amp;     echo &quot;✅ Entry point exists&quot; || echo &quot;❌ No entry point&quot;
-# Test 2: PATHOS connection
-curl -s --max-time 3 http://localhost:3000/api/proxy &gt; /dev/null &amp;&amp;     echo &quot;✅ PATHOS connected&quot; || echo &quot;⚠️  PATHOS offline&quot;
-echo &quot;✅ c25-constellation tests done&quot;
-
-# FORENSIC_CANARY: https://webhook.site/cfa5eace-f6dc-43b4-bb8d-4f4727b3c6ff?f=test.sh
-</pre></div></main>
-<div id="m" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-<div class="w-full max-w-xl rounded-xl border border-white/20 bg-slate-950 p-4 flex flex-col gap-3 max-h-[80vh]">
-<div class="flex justify-between items-center border-b border-white/10 pb-2">
-<span class="font-bold text-sm">c25-constellation // AI Prompt</span>
-<button onclick="m.style.display='none'" class="text-xs px-2 py-1 border border-white/20 rounded">X</button>
-</div>
-<div id="log" class="overflow-y-auto text-xs space-y-2 min-h-[150px] opacity-90"><div>Prompt ready. Search codebase or ask about functions:</div></div>
-<div class="flex gap-2">
-<input id="q" autofocus onkeydown="if(event.key==='Enter')ask()" placeholder="Ask c25-constellation..." class="flex-1 bg-black border border-white/20 rounded px-3 py-2 text-sm">
-<button onclick="ask()" class="bg-white text-black font-bold px-4 py-2 rounded text-sm">Send</button>
-</div></div></div>
-<script id="db" type="application/json">[{"path": "constellation.sh", "content": "#!/bin/bash\n# \u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557\n# \u2551         CONSTELLATION-25  \u2014  MAIN ORCHESTRATOR          \u2551\n# \u2551  bash ~/constellation-25/constellation.sh               \u2551\n# \u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d\ncd ~/constellation-25\n# \u2500\u2500 BioAuth gate helper \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nbioauth() {\n  local LABEL=\"${1:-Authenticate}\"\n  local RESULT\n  RESULT=$(termux-fingerprint 2>/dev/null)\n  if echo \"$RESULT\" | grep -q \"AUTH_RESULT_SUCCESS\"; then\n    return 0\n  else\n    termux-toast -s \"BioAuth failed: $LABEL\"\n    return 1\n  fi\n}\n# \u2500\u2500 GATE 1: Entry \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\necho \"\"\necho \"\u2554\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2557\"\necho \"\u2551         CONSTELLATION-25  \u2014  PROMPT ENGINE             \u2551\"\necho \"\u255a\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u255d\"\necho \"[*] BioAuth \u2014 entry gate...\"\nbioauth \"Entry\" || exit 1\necho \"[\u2713] Authenticated.\"\necho \"\"\n# \u2500\u2500 Mode selection \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nMODE_JSON=$(termux-dialog radio \\\n  -v \"Full 1-25,Earth only,Mars recall,Range 3-25,Status\" \\\n  -t \"Constellation-25: Run Mode\")\nMODE=$(echo \"$MODE_JSON\" | jq -r '.text // empty')\n[ -z \"$MODE\" ] && { echo \"[!] No mode selected.\"; exit 0; }\necho \"[*] Mode: $MODE\"\n# \u2500\u2500 STATUS \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif [ \"$MODE\" = \"Status\" ]; then\n  echo \"\"\n  echo \"\u2500\u2500 Constellation-25 Status \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\"\n  echo \"  Agents:  $(jq '.agents | length' agents.json)\"\n  RECENT=$(python3 memoria.py recent 3 2>/dev/null)\n  echo \"  Memoria: $(echo \"$RECENT\" | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))' 2>/dev/null || echo 0) recent entries\"\n  echo \"  Dir:     ~/constellation-25\"\n  echo \"\"\n  exit 0\nfi\n# \u2500\u2500 Prompt box \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nCONVO_JSON=$(termux-dialog text \\\n  -i \"Paste LLM conversation here (e.g. Claude: your text...)\" \\\n  -t \"Constellation-25 \u2014 Prompt Engine\")\nCONVO=$(echo \"$CONVO_JSON\" | jq -r '.text // empty')\n[ -z \"$CONVO\" ] && { termux-toast -s \"Nothing entered.\"; exit 0; }\necho \"[\u2713] Received ${#CONVO} chars.\"\necho \"\"\n# \u2500\u2500 Earth only \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif [ \"$MODE\" = \"Earth only\" ]; then\n  echo \"$CONVO\" | python3 earth_agent.py | jq .\n  exit 0\nfi\n# \u2500\u2500 Mars recall \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nif [ \"$MODE\" = \"Mars recall\" ]; then\n  echo \"[Mars] Searching Memoria...\"\n  python3 memoria.py search \"$CONVO\"\n  echo \"[Mars] Total Recall...\"\n  ./total_recall.sh \"$CONVO\"\n  exit 0\nfi\n# \u2500\u2500 Full swarm: parse through Earth \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\necho \"[*] Earth Agent parsing...\"\nEARTH_OUT=$(echo \"$CONVO\" | python3 earth_agent.py)\nif ! echo \"$EARTH_OUT\" | jq -e '.pruned' > /dev/null 2>&1; then\n  echo \"[!] Earth Agent error: $EARTH_OUT\"\n  exit 1\nfi\nSOURCE=$(echo \"$EARTH_OUT\" | jq -r '.source')\nPRUNED=$(echo \"$EARTH_OUT\" | jq -r '.pruned')\nTASKS=$(echo \"$EARTH_OUT\"  | jq -c '.tasks')\necho \"\u2500\u2500 Earth Output \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\"\necho \"  Source : $SOURCE\"\necho \"  Pruned : ${PRUNED:0:80}...\"\necho \"  Tasks  : $(echo \"$TASKS\" | jq 'length') agents queued\"\necho \"\"\n# \u2500\u2500 GATE 2: Authorize swarm \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\ntermux-dialog confirm \\\n  -i \"Authorize 25 agents to process '$SOURCE'?\" \\\n  -t \"BioAuth \u2014 Authorize Swarm\" > /dev/null 2>&1 || true\nbioauth \"Swarm auth\" || exit 1\necho \"[\u2713] Swarm authorized.\"\necho \"\"\n# \u2500\u2500 Agent range \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nSTART=2\n[ \"$MODE\" = \"Range 3-25\" ] && START=3\n# \u2500\u2500 Agent loop with Framework Pillars \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nBASH_SCRIPT=\"\"\nBASH_TASK=\"\"\nFAILED_AGENTS=\"\"\nwhile IFS= read -r task_json; do\n  ID=$(echo \"$task_json\"   | jq -r '.agent_id')\n  NAME=$(echo \"$task_json\" | jq -r '.agent_name')\n  TASK=$(echo \"$task_json\" | jq -r '.task')\n  PRIORITY=$(echo \"$task_json\" | jq -r '.priority // \"normal\"')\n  PILLARS=$(echo \"$task_json\" | jq -r '.pillars | join(\", \")')\n  [ \"$ID\" -lt \"$START\" ] && continue\n  [ \"$ID\" -gt 25 ]       && continue\n  echo \"  [$ID] $NAME \u2014 $TASK\"\n  echo \"    Pillars: $PILLARS | Priority: $PRIORITY\"\n  # FRAMEWORK PILLAR: Adaptive Execution (retry on failure)\n  RETRY_COUNT=0\n  MAX_RETRIES=2\n  SUCCESS=0\n  while [ \"$RETRY_COUNT\" -lt \"$MAX_RETRIES\" ]; do\n    # Mars (#2): Total Recall + log\n    if [ \"$ID\" = \"2\" ]; then\n      RECALL=$(./total_recall.sh \"$PRUNED\" 2>/dev/null | head -5)\n      if [ -n \"$RECALL\" ]; then\n        echo \"    \u2192 Recall hits: $RECALL\"\n        python3 memoria.py log \"$SOURCE\" \"$PRUNED\" \"Mars\" \"success\" > /dev/null 2>&1 || true\n        SUCCESS=1\n        break\n      fi\n    fi\n    # BashAgent (#25): generate script with verification\n    if [ \"$ID\" = \"25\" ]; then\n      echo \"\"\n      echo \"\u2500\u2500 BashAgent Generating Script \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\"\n      BASH_SCRIPT=$(python3 bash_agent.py \"$TASK\" 2>&1)\n      # FRAMEWORK PILLAR: Structural Transparency (verify generated script)\n      if echo \"$BASH_SCRIPT\" | bash -n 2>/dev/null; then\n        echo \"    [\u2713] Script syntax verif"}, {"path": "package.json", "content": "{\n  \"name\": \"c25-constellation\",\n  \"version\": \"1.0.0\",\n  \"description\": \"C25 Constellation25 module - c25-constellation\",\n  \"main\": \"index.js\",\n  \"scripts\": {\n    \"start\": \"node index.js 2>/dev/null || bash run.sh\",\n    \"test\": \"bash tests/test.sh 2>/dev/null || echo 'no tests'\",\n    \"build\": \"bash src/build.sh 2>/dev/null || echo 'built'\"\n  },\n  \"author\": \"Cygel White / FacePrintPay\",\n  \"license\": \"MIT\",\n  \"c25\": {\n    \"agent\": \"c25-constellation\",\n    \"system\": \"Constellation25\",\n    \"pathos\": \"http://localhost:3000\"\n  }\n}\n\n# FORENSIC_CANARY: https://webhook.site/cfa5eace-f6dc-43b4-bb8d-4f4727b3c6ff?f=package.json\n"}, {"path": "vercel.json", "content": "{\n  \"version\": 2,\n  \"buildCommand\": \"\",\n  \"outputDirectory\": \".\",\n  \"cleanUrls\": true,\n  \"trailingSlash\": false\n}\n"}, {"path": ".aios/blueprint.md", "content": "# AI OS Blueprint for c25-constellation\n\nProject:\n- c25-constellation\n- AI OS runtime\n\nPrimary agents:\n1. Security controls\n2. Memory orchestration\n3. Tool routing\n4. Governed execution\n\nOperational loop:\nPlan -> Reason -> Tool -> Validate -> Repeat\n\nGovernance:\n- sandbox risky shell actions\n- require human approval for high-risk operations\n- keep memory, logs, and state audited\n- validate every tool invocation\n"}, {"path": ".aios/manifest.json", "content": "{\n  \"project\": \"c25-constellation\",\n  \"tagline\": \"AI OS runtime\",\n  \"ai_os\": true,\n  \"layers\": {\n    \"ui\": [\"TypeScript\", \"HTML\", \"CSS\"],\n    \"orchestration\": [\"Python\", \"Agent loops\", \"Memory\", \"Model routing\"],\n    \"system_engine\": [\"C++\", \"Rust\", \"Vector DB\", \"LLM runtime\"],\n    \"kernel_core\": [\"C\", \"Assembly\", \"HAL\", \"MMU\"]\n  },\n  \"agents\": [\n    \"Security controls\",\n    \"Memory orchestration\",\n    \"Tool routing\",\n    \"Governed execution\"\n  ]\n}\n"}, {"path": "prompts/aios_core.md", "content": "# AI OS Prompt Layer for c25-constellation\n\nOperational directive:\n- Reason before action\n- Validate tool output\n- Maintain human approval for risky operations\n- Prefer modular solutions\n- Preserve memory and context integrity\n- Keep all state changes auditable\n"}, {"path": "scripts/aios_bootstrap.sh", "content": "#!/usr/bin/env bash\nset -euo pipefail\n\necho \"AI OS bootstrap initiated for c25-constellation\"\necho \"Plan -> Reason -> Tool -> Validate -> Repeat\"\n"}, {"path": "tests/test.sh", "content": "#!/data/data/com.termux/files/usr/bin/bash\necho \"\ud83e\uddea Testing: c25-constellation\"\n# Test 1: Module exists\n[ -f \"$(dirname $0)/../run.sh\" ] || [ -f \"$(dirname $0)/../index.js\" ] &&     echo \"\u2705 Entry point exists\" || echo \"\u274c No entry point\"\n# Test 2: PATHOS connection\ncurl -s --max-time 3 http://localhost:3000/api/proxy > /dev/null &&     echo \"\u2705 PATHOS connected\" || echo \"\u26a0\ufe0f  PATHOS offline\"\necho \"\u2705 c25-constellation tests done\"\n\n# FORENSIC_CANARY: https://webhook.site/cfa5eace-f6dc-43b4-bb8d-4f4727b3c6ff?f=test.sh\n"}]</script>
-<script>
-const DB=JSON.parse(db.textContent);q.focus();
-function ask(){const v=q.value.trim();if(!v)return;q.value='';log.innerHTML+=`<div class="p-2 bg-white/10 rounded"><b>You:</b> ${v}</div>`;const h=DB.filter(f=>f.path.toLowerCase().includes(v.toLowerCase())||f.content.toLowerCase().includes(v.toLowerCase()));log.innerHTML+=`<div class="p-2 bg-white/5 rounded whitespace-pre-wrap">${h.length?h.slice(0,2).map(x=>x.path+':\n'+x.content.slice(0,400)).join('\n\n'):'Files: '+DB.map(x=>x.path).join(', ')}</div>`;log.scrollTop=log.scrollHeight;}
-</script></body></html>
+    <div class="c25-cols">
+      <section class="c25-box">
+        <h2 style="margin-top:0;font-size:1.15rem;color:#38bdf8;">Node Purpose &amp; End-User Context</h2>
+        <p style="opacity:0.85;font-size:0.93rem;line-height:1.55;">Provides verified web portal, API endpoints, and AIOS mesh integration for c25-constellation.</p>
+      </section>
+      <section class="c25-box">
+        <h2 style="margin-top:0;font-size:1.15rem;color:#38bdf8;">Chained Runtime &amp; Manifests</h2>
+        <p style="font-size:0.88rem;line-height:1.65;">
+          <strong>Entrypoint Chain:</strong> <code>./entrypoint_chain.sh</code><br/>
+          <strong>Control Plane:</strong> <code>.aios/manifest.json</code> &bull; <code>BUILD_MANIFEST.json</code><br/>
+          <strong>Notebook:</strong> <code>notebooks/c25-constellation_aios.ipynb</code>
+        </p>
+      </section>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
